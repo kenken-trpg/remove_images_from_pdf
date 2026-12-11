@@ -2,32 +2,36 @@
 
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8+-blue.svg)](https://www.python.org/)
 
-PDFファイルから画像を完全削除しつつテキスト構造を保持するPythonツール。画像の除去やファイル軽量化に最適です。
+PDF のページから画像を取り除き、文字やベクター図形を残した PDF を別のファイルに保存します。
 
 ## 🚀 特徴
-- **画像完全削除** - XObjectを検出しNullObjectで置換
-- **スマート圧縮** - pikepdfによるストリーム最適化
-- **メタデータ保持** - テキスト検索可能な状態を維持
+- **画像削除** - ページとフォーム内の画像 XObject とインライン画像を削除
+- **圧縮保存** - pikepdf でストリームを圧縮して保存
+- **文字の保持** - PDF 内のテキストは変換後も検索・抽出可能
 - **バッチ処理対応** - フォルダ単位での一括処理
-- **ハイブリッド処理** - PyPDF2とpikepdfの併用
 
 ## ⚙️ 動作環境
 - Python 3.8+
-- 依存パッケージ:
-  ```bash
-  PyPDF2==3.0.0
-  pikepdf==8.2.0
+- PDF 処理には pikepdf を使用します。以下は Python 3.11 で確認した手順です。
 
-# インストール
+## インストール
+
 ```bash
-git clone https://github.com/yourusername/pdf-image-remover.git
-cd pdf-image-remover
+git clone https://github.com/kenken-trpg/remove_images_from_pdf.git
+cd remove_images_from_pdf
 python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r requirements.txt
 ```
+
+macOS・Linux では `source venv/bin/activate`、Windows のコマンドプロンプトでは `venv\Scripts\activate.bat` を実行してから、同じ端末で次を実行します。
+
+```bash
+python -m pip install -r requirements.txt
+python pdf_image_remover.py --help
+```
+
 # 使用方法
 ## 基本コマンド
+引数なしで実行すると、現在のフォルダの `input.pdf` を読み込み、`output_no_images.pdf` に保存します。入出力を指定する場合は次のように実行します。
 ```bash
 python pdf_image_remover.py 入力ファイル.pdf 出力ファイル.pdf
 ```
@@ -37,62 +41,33 @@ python pdf_image_remover.py 入力ファイル.pdf 出力ファイル.pdf
 python pdf_image_remover.py document.pdf compressed_document.pdf
 
 # フォルダ一括処理（bash/zsh）
-for file in ./documents/*.pdf; do
-  python pdf_image_remover.py "$file" "./output/compressed_${file##*/}"
-done
+python - <<'PYTHON'
+from pathlib import Path
+from pdf_image_remover import remove_images_from_pdf
+
+output = Path("output")
+output.mkdir(exist_ok=True)
+for source in sorted(Path("documents").iterdir()):
+    if source.is_file() and source.suffix.lower() == ".pdf":
+        remove_images_from_pdf(source, output / ("compressed_" + source.name))
+PYTHON
 ```
 # 技術的詳細
 ### 画像削除のメカニズム
-```mermaid
-graph LR
-    A[XObject検出] --> B[NullObject置換]
-    B --> C[参照切りのガベージコレクション]
-    C --> D[ストリーム圧縮]
-```
-- NullObject置換の特性:
-  - PDF仕様上「存在しないオブジェクト」としてマーク
-  - ビューアによっては警告表示が発生するが、通常の表示/印刷は可能
-  - Adobe Acrobat: 「無効なオブジェクトが含まれています」警告（表示は継続）
-  - Chrome PDF Viewer: エラー表示なしで通常表示
+ページのリソース辞書で画像 XObject の名前を特定し、その名前を使う描画命令（`Do`）と辞書の項目を削除します。文字やベクター図形、フォームを描画する命令は保持します。ページ内のインライン画像（`BI … ID … EI`）も描画命令ごと削除します。ページが描画するフォーム XObject の内部にも同じ処理を適用します。入れ子のフォーム内の文字やベクター図形も保持します。
 
-# 想定ユースケース
- - ✅ 機械翻訳システムへのアップロード前処理
- - ❌ 印刷用原稿データ（DTP処理が必要なケース）
+## 利用前に確認すること
 
-⚠️ 注意事項
-- DTP用途不向き：
-```diff
-- 印刷会社へ入稿する原稿データとしては非推奨
-+ NullObjectはPDF仕様上「存在しないオブジェクト」を示すため
-+ RIP処理でエラーが発生する可能性が高い
-```
-- メタデータ整合性
+- **スキャン文書**　ページ全体が画像の場合、その画像も削除されます。画像内の文字を読み取りたい場合は、元の PDF で先に OCR を行ってください。既存のテキスト層は保持されます。
+- **処理範囲**　ページとそこから描画されるフォームが対象です。注釈の外観や添付ファイルの中にある画像を探して消去する機能はありません。
+- **出力サイズ**　削除できる画像が少ないと、保存時の PDF 構造の違いで出力が元のファイルより大きくなる場合があります。
+- **原本の保持**　入力とは別の出力パスを指定してください。画像が必要になった場合は元の PDF を使用します。
+
+## 回帰テスト
+
+開発用の仮想環境で次のコマンドを実行します。テストは一時フォルダに PDF を作り、ページと共有フォームの画像が消え、文字と図形が残ることを描画して確認します。
+
 ```bash
-処理前: オブジェクト参照が相互リンク
-処理後: 参照切れオブジェクトが残留（ファイル構造の断片化）
+python -m pip install -r requirements-test.txt
+python -m unittest discover -v
 ```
-
-- レイアウト崩れが発生する可能性（特に複雑なテーブルを含むPDF）
-- 対応できないケース:
-  - 暗号化されたPDF
-  - 画像がテキストとして埋め込まれている場合
-  - 透明効果を使用した図形
-- 重要なファイルは必ずバックアップを取ってから実行
-
-❓ FAQ
-Q: 画像以外の要素は削除されますか？
-A: テキスト、ベクター図形、注釈などは保持されます
-
-Q: 処理時間の目安は？
-A: 平均的な文書（10ページ程度）で約2-5秒
-
-Q: 元のPDFに戻せますか？
-A: 本ツールは非破壊処理ではありません。必ず元ファイルを保持してください
-
-Q: 印刷会社から「データ不備」と指摘されました
-A: 本ツールで生成したPDFは印刷用原稿として不適切です。
-
-Q: エラーメッセージが表示されますが問題ありませんか？
-A: 以下の条件下であれば実用上問題ありません：
-- 最終出力がデジタル閲覧用
-- 印刷がオフィスプリンター限定
