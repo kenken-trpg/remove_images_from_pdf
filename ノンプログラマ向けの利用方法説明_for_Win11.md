@@ -116,7 +116,10 @@ def remove_images_from_pdf(input_path, output_path):
 
         pdf.save(output_path, compress_streams=True, object_stream_mode=ObjectStreamMode.generate)
 
-    print(f"画像を削除し、圧縮したPDFを {output_path} に保存しました。")
+    try:
+        print(f"画像を削除し、圧縮したPDFを {output_path} に保存しました。")
+    except UnicodeEncodeError:
+        print(f"Saved PDF: {ascii(str(output_path))}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="PDF の画像を削除して保存します。")
